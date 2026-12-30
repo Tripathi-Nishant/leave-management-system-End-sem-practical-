@@ -9,6 +9,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { User, Leave, Balance, Audit } from './models.js';
 import { protect, allow } from './middleware.js';
+import { validateLeaveRequest } from './leave-validation.js';
 
 const app = express();
 app.use(helmet());
@@ -60,18 +61,17 @@ api.get('/leaves', protect, async (req,res) => {
   res.json(rows);
 });
 api.post('/leaves', protect, allow('employee'), async (req,res) => {
-  const { leaveType,startDate,endDate,reason }=req.body;
-  const start=new Date(startDate), end=new Date(endDate);
-  if(!leaveType || !reason?.trim() || isNaN(start) || isNaN(end) || end<start)
+  const request=validateLeaveRequest(req.body);
+  if(!request)
     return res.status(400).json({message:'Enter valid leave dates, type and reason'});
-  const days=Math.floor((end-start)/86400000)+1;
-  const balance=await Balance.findOne({employee:req.user._id,year:start.getFullYear()});
+  const { leaveType,startDate,endDate,days,reason }=request;
+  const balance=await Balance.findOne({employee:req.user._id,year:startDate.getFullYear()});
   const key=leaveType.toLowerCase();
   if(leaveType!=='Unpaid' && balance && (balance[key] ?? 0)<days)
     return res.status(400).json({message:'Insufficient leave balance for this request'});
-  const overlap=await Leave.findOne({employee:req.user._id,status:{$in:['Pending','Approved']},startDate:{$lte:end},endDate:{$gte:start}});
+  const overlap=await Leave.findOne({employee:req.user._id,status:{$in:['Pending','Approved']},startDate:{$lte:endDate},endDate:{$gte:startDate}});
   if(overlap) return res.status(409).json({message:'This request overlaps an existing leave'});
-  const leave=await Leave.create({employee:req.user._id,leaveType,startDate:start,endDate:end,days,reason:reason.trim()});
+  const leave=await Leave.create({employee:req.user._id,leaveType,startDate,endDate,days,reason});
   await audit(req.user._id,'LEAVE_SUBMITTED','Leave',leave._id,{days,leaveType});
   res.status(201).json(leave);
 });
