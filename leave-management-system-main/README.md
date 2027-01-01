@@ -1,4 +1,4 @@
-# Leave Management System (MERN)
+# Leave Management System
 
 A role-based Leave Management System based on the supplied one-page architecture diagram.
 
